@@ -22,8 +22,8 @@ extension UIAlertController {
         let alertController = UIAlertController(title: NSLocalizedString("_create_folder_", comment: ""), message: nil, preferredStyle: .alert)
         let isDirectoryEncrypted = NCUtilityFileSystem().isDirectoryE2EE(serverUrl: serverUrl, urlBase: session.urlBase, userId: session.userId, account: session.account)
 
-        let okAction = UIAlertAction(title: NSLocalizedString("_save_", comment: ""), style: .default, handler: { _ in
-            guard let fileNameFolder = alertController.textFields?.first?.text else { return }
+        let okAction = UIAlertAction(title: NSLocalizedString("_save_", comment: ""), style: .default, handler: { [weak alertController] _ in
+            guard let fileNameFolder = alertController?.textFields?.first?.text else { return }
 
             if markE2ee {
                 if NCNetworking.shared.isOffline {
@@ -112,14 +112,14 @@ extension UIAlertController {
         let cancelAction = UIAlertAction(title: NSLocalizedString("_cancel_", comment: ""), style: .cancel)
 
         alertController.addTextField { textField in
-            textField.autocapitalizationType = .words
+            textField.autocapitalizationType = .sentences
         }
 
-        NotificationCenter.default.addObserver(
-            forName: UITextField.textDidChangeNotification,
-            object: alertController.textFields?.first,
-            queue: .main) { _ in
-                guard let text = alertController.textFields?.first?.text else {
+        // The field owns this handler, so validation ends with the dialog's lifetime.
+        // Weak captures avoid retaining the alert through its field and actions.
+        alertController.textFields?.first?.addAction(UIAction { [weak alertController, weak okAction] _ in
+                guard let alertController, let okAction,
+                      let text = alertController.textFields?.first?.text else {
                     return
                 }
                 let folderName = text.trimmingCharacters(in: .whitespaces)
@@ -136,7 +136,7 @@ extension UIAlertController {
                     message = errorMessage
                     messageColor = .red
                 } else if isFileHidden {
-                    message = NSLocalizedString("hidden_file_name_warning", comment: "")
+                    message = NSLocalizedString("_hidden_file_name_warning_", comment: "")
                 } else if alreadyExists {
                     message = NSLocalizedString("_item_with_same_name_already_exists_", comment: "")
                 }
@@ -147,7 +147,7 @@ extension UIAlertController {
                 ])
 
                 alertController.setValue(attributedString, forKey: "attributedMessage")
-            }
+            }, for: .editingChanged)
 
         alertController.addAction(cancelAction)
         alertController.addAction(okAction)
@@ -176,25 +176,23 @@ extension UIAlertController {
         }, completion: completion)
     }
 
-    static func alertDeleteFileOrFolder(titleString: String, message: String?, canDeleteServer: Bool, metadatas: [tableMetadata], completion: @escaping (_ cancelled: Bool) -> Void) -> UIAlertController {
+    static func alertDeleteFileOrFolder(titleString: String,
+                                        message: String?,
+                                        metadata: tableMetadata,
+                                        deleteFromServer: @escaping () -> Void,
+                                        completion: @escaping (_ cancelled: Bool) -> Void) -> UIAlertController {
         let alertController = UIAlertController(
             title: titleString,
             message: message,
             preferredStyle: .alert)
-        if canDeleteServer {
-            alertController.addAction(UIAlertAction(title: NSLocalizedString("_yes_", comment: ""), style: .destructive) { (_: UIAlertAction) in
-                Task {
-                    await NCNetworking.shared.setStatusWaitDelete(metadatas: metadatas)
-                }
-                completion(false)
-            })
-        }
+        alertController.addAction(UIAlertAction(title: NSLocalizedString("_yes_", comment: ""), style: .destructive) { _ in
+            deleteFromServer()
+            completion(false)
+        })
 
         alertController.addAction(UIAlertAction(title: NSLocalizedString("_remove_local_file_", comment: ""), style: .default) { (_: UIAlertAction) in
             Task {
-                for metadata in metadatas {
-                    await NCNetworking.shared.deleteCache(metadata)
-                }
+                await NCNetworking.shared.deleteCache([metadata])
             }
             completion(false)
         })
@@ -224,7 +222,7 @@ extension UIAlertController {
 
         alertController.addTextField { textField in
             textField.text = fileName
-            textField.autocapitalizationType = .words
+            textField.autocapitalizationType = .sentences
         }
 
         let oldExtension = fileName.fileExtension
@@ -272,7 +270,7 @@ extension UIAlertController {
                     message = errorMessage
                     messageColor = .red
                 } else if isFileHidden {
-                    message = NSLocalizedString("hidden_file_name_warning", comment: "")
+                    message = NSLocalizedString("_hidden_file_name_warning_", comment: "")
                 } else if newExtension != oldExtension {
                     message = NSLocalizedString("_file_name_new_extension_", comment: "")
                 }

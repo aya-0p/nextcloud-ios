@@ -34,7 +34,7 @@ class NCContextMenuViewer: NSObject {
         self.sender = sender
     }
 
-    func viewMenu() -> UIMenu? {
+    func viewMenu(preferredTopElementSize: UIMenu.ElementSize = .medium, onToggleFavorite: (() -> Void)? = nil) -> UIMenu? {
         guard let controller,
               let capabilities = NCNetworking.shared.capabilities[metadata.account] else {
             return nil
@@ -70,8 +70,8 @@ class NCContextMenuViewer: NSObject {
             )
         }
 
-        if !metadata.lock {
-            topMenuItems.append(NCContextMenuActions.favorite(metadata: metadata))
+        if onToggleFavorite != nil || !metadata.lock {
+            topMenuItems.append(NCContextMenuActions.favorite(metadata: metadata, onToggle: onToggleFavorite))
         }
 
         if !webView {
@@ -102,6 +102,7 @@ class NCContextMenuViewer: NSObject {
 
         if !webView,
            metadata.isImage,
+           metadata.isModifiableWithQuickLook,
            utilityFileSystem.fileSizeIfExists(metadata) {
             editingActions.append(makeModifyPhoto())
         }
@@ -125,12 +126,12 @@ class NCContextMenuViewer: NSObject {
 
         if !webView,
            metadata.isDeletable {
-            deleteActions.append(NCContextMenuActions.delete(metadatas: [metadata], controller: controller, presentViewController: viewController))
+            deleteActions.append(NCContextMenuActions.delete(metadata: metadata, controller: controller, presentViewController: viewController))
         }
 
         var finalMenuElements: [UIMenuElement] = []
 
-        if let topMenu = NCContextMenuActions.inlineMenu(children: topMenuItems, preferredElementSize: .medium) {
+        if let topMenu = NCContextMenuActions.inlineMenu(children: topMenuItems, preferredElementSize: preferredTopElementSize) {
             finalMenuElements.append(topMenu)
         }
 

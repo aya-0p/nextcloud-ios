@@ -198,8 +198,12 @@ extension tableMetadata {
         !isDirectoryE2EE && !e2eEncrypted && NCMetadataPermissions.canMoveAndDelete(self)
     }
 
+    var isEndToEndEncrypted: Bool {
+        e2eEncrypted || isDirectoryE2EE
+    }
+
     var isModifiableWithQuickLook: Bool {
-        if directory || isDirectoryE2EE {
+        if directory || isEndToEndEncrypted {
             return false
         }
         return isPDF || isImage
@@ -561,6 +565,55 @@ extension NCManageDatabase {
         }
     }
 
+    /// Applies a server-verified result only while the job and auto-upload session still match.
+    func reconcileMissingBackgroundUploadJobAsync(ocId: String,
+                                                  jobIdentifier: String,
+                                                  cutoff: Date,
+                                                  sessionIdentifier: String,
+                                                  serverMetadata: tableMetadata?,
+                                                  maximumAttempts: Int) async -> Bool {
+        let remote = serverMetadata?.detachedCopy()
+        return await core.performRealmReadAsync { realm in
+            try realm.write {
+                guard let metadata = realm.object(ofType: tableMetadata.self, forPrimaryKey: ocId),
+                      metadata.backgroundUploadJobIdentifier == jobIdentifier,
+                      metadata.status == NCGlobal.shared.metadataStatusUploading,
+                      !metadata.backgroundUploadCancellationRequested,
+                      metadata.sessionDate.map({ $0 < cutoff }) ?? true,
+                      let account = realm.objects(tableAccount.self).filter("account == %@", metadata.account).first,
+                      account.autoUploadStart,
+                      account.autoUploadSessionIdentifier == sessionIdentifier else { return false }
+
+                if let remote {
+                    remote.assetLocalIdentifier = metadata.assetLocalIdentifier
+                    remote.ocIdTransfer = metadata.ocIdTransfer
+                    remote.autoUploadServerUrlBase = metadata.autoUploadServerUrlBase
+                    remote.sessionSelector = metadata.sessionSelector
+                    remote.uploadDate = NSDate()
+                    remote.datePhotosOriginal = metadata.datePhotosOriginal
+                    remote.nativeFormat = metadata.nativeFormat
+                    remote.height = metadata.height
+                    remote.width = metadata.width
+                    realm.delete(metadata)
+                    realm.add(remote, update: .modified)
+                } else {
+                    let canRetry = metadata.backgroundUploadRetryCount < maximumAttempts - 1
+                        && !NCPreferences().isBackgroundUploadSuspended(account: metadata.account)
+                    metadata.status = canRetry ? NCGlobal.shared.metadataStatusWaitUpload : NCGlobal.shared.metadataStatusUploadError
+                    metadata.backgroundUploadJobIdentifier = "pending"
+                    metadata.backgroundUploadNextRetryDate = nil
+                    metadata.sessionTaskIdentifier = 0
+                    metadata.sessionDate = Date()
+                    metadata.sessionError = canRetry ? "" : NSLocalizedString("_background_upload_job_missing_", comment: "")
+                    metadata.errorCode = canRetry ? 0 : NSURLErrorUnknown
+                    metadata.errorKind = ""
+                    if canRetry { metadata.backgroundUploadRetryCount += 1 }
+                }
+                return true
+            }
+        } ?? false
+    }
+
     func replaceMetadataAsync(ocId: String, metadata: tableMetadata) async {
         let detached = metadata.detachedCopy()
 
@@ -836,12 +889,14 @@ extension NCManageDatabase {
     }
 
     /// Asynchronously sets the favorite status of a `tableMetadata` entry.
-    /// Optionally stores the previous favorite flag and updates the sync status.
-    func setMetadataFavoriteAsync(ocId: String, favorite: Bool?, saveOldFavorite: String?, status: Int) async {
+    /// Passing a sync status also updates the saved previous flag and the session date.
+    /// Without a sync status, only idle entries can be updated.
+    func setMetadataFavoriteAsync(ocId: String, favorite: Bool?, saveOldFavorite: String? = nil, status: Int? = nil) async {
         await core.performRealmWriteAsync { realm in
             guard let result = realm.objects(tableMetadata.self)
                 .filter("ocId == %@", ocId)
-                .first else {
+                .first,
+                status != nil || result.status == NCGlobal.shared.metadataStatusNormal else {
                 return
             }
 
@@ -849,9 +904,11 @@ extension NCManageDatabase {
                 result.favorite = favorite
             }
 
-            result.storeFlag = saveOldFavorite
-            result.status = status
-            result.sessionDate = (status == NCGlobal.shared.metadataStatusNormal) ? nil : Date()
+            if let status {
+                result.storeFlag = saveOldFavorite
+                result.status = status
+                result.sessionDate = (status == NCGlobal.shared.metadataStatusNormal) ? nil : Date()
+            }
         }
     }
 

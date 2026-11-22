@@ -76,7 +76,8 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
     // Search
     //
     internal var isSearchingMode: Bool = false
-    internal var networkSearchInProgress: Bool = false
+    internal var activeSearchID: UUID?
+    internal var completedSearchText: String?
     internal var searchOperationHandle = NKOperationHandle()
     internal var searchTask: URLSessionTask?
     internal var searchResultText: String?
@@ -198,7 +199,6 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
         self.navigationController?.presentationController?.delegate = self
         collectionView.alwaysBounceVertical = true
         collectionView.accessibilityIdentifier = "NCCollectionViewCommon"
-        collectionView.hideTopScrollEdgeEffect()
 
         view.backgroundColor = .systemBackground
         collectionView.backgroundColor = .systemBackground
@@ -546,7 +546,13 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
     }
 
     func updateSearchResults(for searchController: UISearchController) {
-        searchResultText = searchController.searchBar.text
+        let text = searchController.searchBar.text
+        guard searchResultText != text else { return }
+
+        searchResultText = text
+        if isSearchingMode, completedSearchText != nil, dataSource.isEmpty() {
+            collectionView.reloadData()
+        }
     }
 
     func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) {
@@ -555,12 +561,15 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
 
         if !isSearchingMode {
             self.isSearchingMode = true
+            self.activeSearchID = nil
+            self.completedSearchText = nil
+            setSearchBarLoading(false)
             self.dataSource.removeAll()
             self.collectionView.reloadData()
         }
 
         // (+)
-        self.mainNavigationController?.menuPlus?.hiddenPlusButton(isEditMode: self.isEditMode, isSearchingMode: self.isSearchingMode)
+        self.mainNavigationController?.menuPlus?.updatePlusButtonVisibility()
     }
 
     func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
@@ -609,12 +618,14 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
 
     func willDismissSearchController(_ searchController: UISearchController) {
         self.isSearchingMode = false
-        self.networkSearchInProgress = false
+        self.activeSearchID = nil
+        self.completedSearchText = nil
         self.searchResultText = nil
         self.searchResultStore = nil
+        setSearchBarLoading(false)
 
         // (+)
-        self.mainNavigationController?.menuPlus?.hiddenPlusButton(isEditMode: self.isEditMode, isSearchingMode: self.isSearchingMode)
+        self.mainNavigationController?.menuPlus?.updatePlusButtonVisibility()
 
         Task {
             await searchOperationHandle.cancel()
@@ -710,6 +721,7 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
                 return
             }
 
+            viewController.metadataFolder = metadata.detachedCopy()
             if navigationController.viewControllers.contains(where: { $0 === viewController }) {
                 navigationController.popToViewController(viewController, animated: true)
                 return
@@ -724,6 +736,7 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
         }
 
         viewController.serverUrl = serverUrlPush
+        viewController.metadataFolder = metadata.detachedCopy()
         viewController.titlePreviusFolder = navigationItem.title
         viewController.titleCurrentFolder = metadata.fileNameView
         viewController.endToEndKeySetAccess = endToEndKeySetAccess
