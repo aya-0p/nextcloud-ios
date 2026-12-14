@@ -9,9 +9,6 @@ import SwiftUI
 
 class NCFiles: NCCollectionViewCommon {
     private var dataSourceTask: URLSessionTask?
-    internal var lastOffsetY: CGFloat = 0
-    internal var lastScrollTime: TimeInterval = 0
-    internal var accumulatedScrollDown: CGFloat = 0
 
     var personalFilesOnly: Bool {
         (navigationController as? NCFilesNavigationController)?.personalFilesOnly ?? false
@@ -33,13 +30,18 @@ class NCFiles: NCCollectionViewCommon {
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        if #available(iOS 26.0, *) {
+            // A search button instead of a field keeps the (…) and (+) buttons close together.
+            navigationItem.preferredSearchBarPlacement = .integratedButton
+        }
+
         NotificationCenter.default.addObserver(forName: NSNotification.Name(rawValue: NCGlobal.shared.notificationCenterChangeTheming), object: nil, queue: nil) { notification in
             Task { @MainActor in
                 if let userInfo = notification.userInfo,
                    let account = userInfo["account"] as? String,
                    self.controller?.account == account {
                     // re-tint the + button
-                    self.mainNavigationController?.menuPlus?.updatePlusButtonVisibility(animation: false)
+                    self.mainNavigationController?.menuPlus?.updatePlusButtonVisibility()
                 }
             }
         }
@@ -71,9 +73,8 @@ class NCFiles: NCCollectionViewCommon {
                         }
                     }
                     let session = NCSession.shared.getSession(account: account)
-                    self.mainNavigationController?.menuPlusButton.menu = nil
-                    self.mainNavigationController?.menuPlusButton.isEnabled = false
-                    self.mainNavigationController?.menuPlus?.updatePlusButtonVisibility(animation: false)
+                    self.mainNavigationController?.menuPlus?.resetMenu()
+                    self.mainNavigationController?.menuPlus?.updatePlusButtonVisibility()
 
                     self.serverUrl = self.utilityFileSystem.getHomeServer(session: session)
                     self.navigationController?.popToRootViewController(animated: false)
@@ -163,13 +164,18 @@ class NCFiles: NCCollectionViewCommon {
         if let metadataFolder {
             nkLog(info: "Inside metadata folder with permissions: \(metadataFolder.permissions)")
         }
-        self.mainNavigationController?.menuPlus?.updatePlusButtonVisibility(animation: false)
+        self.mainNavigationController?.menuPlus?.updatePlusButtonVisibility()
 
         let metadatas = await self.database.getMetadatasAsyncDataSource(withServerUrl: self.serverUrl,
                                                                         withUserId: self.session.userId,
                                                                         withAccount: self.session.account,
                                                                         withLayout: self.layoutForView,
                                                                         personalFilesOnly: personalFilesOnly)
+
+        // The search can open again while the folder is read: keep its (empty) results.
+        guard !isSearchingMode else {
+            return
+        }
 
         self.dataSource = NCCollectionViewDataSource(metadatas: metadatas,
                                                      layoutForView: layoutForView,
@@ -437,15 +443,7 @@ class NCFiles: NCCollectionViewCommon {
         let currentAccount = session.account
 
         if database.getAllTableAccount().isEmpty {
-            let navigationController: UINavigationController?
-
-            if NCBrandOptions.shared.disable_intro, let viewController = UIStoryboard(name: "NCLogin", bundle: nil).instantiateViewController(withIdentifier: "NCLogin") as? NCLogin {
-                navigationController = UINavigationController(rootViewController: viewController)
-            } else {
-                navigationController = UIStoryboard(name: "NCIntro", bundle: nil).instantiateInitialViewController() as? UINavigationController
-            }
-
-            UIApplication.shared.mainAppWindow?.rootViewController = navigationController
+            UIApplication.shared.mainAppWindow?.rootViewController = NCAccountSetupView.viewController()
         } else if let account = tblAccount?.account, account != currentAccount {
             Task {
                 await NCAccount().changeAccount(account, userProfile: nil, controller: controller)

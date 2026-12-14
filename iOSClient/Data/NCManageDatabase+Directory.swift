@@ -30,57 +30,12 @@ extension NCManageDatabase {
 
     // MARK: - Realm write
 
-    /// Asynchronously creates a directory record in the database based on the provided metadata.
-    ///
-    /// This function performs the following steps inside a Realm write transaction:
-    /// 1. Creates a detached copy of the provided `tableMetadata`.
-    /// 2. Builds the correct `serverUrl` for the new directory (handling root directory case).
-    /// 3. Inserts or updates a `tableDirectory` entry with the relevant attributes from the metadata.
-    /// 4. Removes any existing `tableMetadata` entries for the same account, file name, and server URL.
-    /// 5. Inserts or updates the detached copy of the provided metadata.
-    ///
-    /// - Parameter metadata: The `tableMetadata` object containing directory information such as
-    ///   account, server URL, file name, etag, fileId, ocId, permissions, and workspace.
-    /// - Note: The operation is performed asynchronously and thread-safely within `performRealmWriteAsync`.
+    /// Writes a detached copy of the directory metadata with `writeDirectory(metadata:withEtag:in:)`.
     func createDirectory(metadata: tableMetadata, withEtag: Bool = true) async {
         let detached = metadata.detachedCopy()
 
         await core.performRealmWriteAsync { realm in
-            var directoryServerUrl = NCUtilityFileSystem().createServerUrl(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
-            if metadata.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName {
-                directoryServerUrl = metadata.serverUrl
-            }
-
-            // tableDirectory
-            if let tableDirectory = realm.object(ofType: tableDirectory.self, forPrimaryKey: metadata.ocId) {
-                if withEtag {
-                    tableDirectory.etag = metadata.etag
-                }
-                tableDirectory.favorite = metadata.favorite
-                tableDirectory.permissions = metadata.permissions
-                tableDirectory.richWorkspace = metadata.richWorkspace
-                tableDirectory.lastSyncDate = NSDate()
-            } else {
-                let directory = tableDirectory()
-                directory.account = metadata.account
-                if withEtag {
-                    directory.etag = metadata.etag
-                }
-                directory.favorite = metadata.favorite
-                directory.fileId = metadata.fileId
-                directory.ocId = metadata.ocId
-                directory.permissions = metadata.permissions
-                directory.richWorkspace = metadata.richWorkspace
-                directory.serverUrl = directoryServerUrl
-                directory.lastSyncDate = NSDate()
-                realm.add(directory, update: .all)
-            }
-
-            // tableMetadata
-            let results = realm.objects(tableMetadata.self)
-                .filter("account == %@ AND fileName == %@ AND serverUrl == %@", metadata.account, metadata.fileName, metadata.serverUrl)
-            realm.delete(results)
-            realm.add(detached, update: .all)
+            Self.writeDirectory(metadata: detached, withEtag: withEtag, in: realm)
         }
     }
 
@@ -99,55 +54,68 @@ extension NCManageDatabase {
         let detachedMetadatas = metadatas.map { $0.detachedCopy() }
 
         await core.performRealmWriteAsync { realm in
-            let utilityFileSystem = NCUtilityFileSystem()
-
             for metadata in detachedMetadatas {
-                var directoryServerUrl = utilityFileSystem.createServerUrl(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
-
-                if metadata.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName {
-                    directoryServerUrl = metadata.serverUrl
-                }
-
-                if let tableDirectory = realm.object(ofType: tableDirectory.self, forPrimaryKey: metadata.ocId) {
-                    if withEtag {
-                        tableDirectory.etag = metadata.etag
-                    }
-
-                    tableDirectory.favorite = metadata.favorite
-                    tableDirectory.permissions = metadata.permissions
-                    tableDirectory.richWorkspace = metadata.richWorkspace
-                    tableDirectory.lastSyncDate = NSDate()
-                } else {
-                    let directory = tableDirectory()
-                    directory.account = metadata.account
-
-                    if withEtag {
-                        directory.etag = metadata.etag
-                    }
-
-                    directory.favorite = metadata.favorite
-                    directory.fileId = metadata.fileId
-                    directory.ocId = metadata.ocId
-                    directory.permissions = metadata.permissions
-                    directory.richWorkspace = metadata.richWorkspace
-                    directory.serverUrl = directoryServerUrl
-                    directory.lastSyncDate = NSDate()
-
-                    realm.add(directory, update: .all)
-                }
-
-                let results = realm.objects(tableMetadata.self)
-                    .filter(
-                        "account == %@ AND fileName == %@ AND serverUrl == %@",
-                        metadata.account,
-                        metadata.fileName,
-                        metadata.serverUrl
-                    )
-
-                realm.delete(results)
-                realm.add(metadata, update: .all)
+                Self.writeDirectory(metadata: metadata, withEtag: withEtag, in: realm)
             }
         }
+    }
+
+    /// Creates or updates the directory record for `metadata` and stores the metadata itself.
+    ///
+    /// Directory records are keyed by `ocId` but looked up by `serverUrl`. When a folder is replaced on the
+    /// server by another folder at the same path (for example a team folder with the name of a deleted personal
+    /// folder), the new folder has a different `ocId`. The record of the old folder is removed here, because
+    /// lookups by `serverUrl` would otherwise keep returning it and the File Provider extension could not
+    /// resolve the folder's contents. For the same reason, the `serverUrl` of an existing record is updated when the
+    /// folder was renamed or moved on the server, which keeps its `ocId`.
+    ///
+    /// - Parameters:
+    ///   - metadata: The directory metadata. It must not be managed by another Realm.
+    ///   - withEtag: A Boolean value indicating whether the directory `etag` should be updated.
+    ///   - realm: The Realm to write to. The caller must be inside a write transaction.
+    static func writeDirectory(metadata: tableMetadata, withEtag: Bool, in realm: Realm) {
+        var directoryServerUrl = NCUtilityFileSystem().createServerUrl(serverUrl: metadata.serverUrl, fileName: metadata.fileName)
+        if metadata.fileName == NextcloudKit.shared.nkCommonInstance.rootFileName {
+            directoryServerUrl = metadata.serverUrl
+        }
+
+        // Remove records of other folders that previously lived at the same path
+        let staleDirectories = realm.objects(tableDirectory.self)
+            .filter("account == %@ AND serverUrl == %@ AND ocId != %@", metadata.account, directoryServerUrl, metadata.ocId)
+        realm.delete(staleDirectories)
+
+        // tableDirectory
+        if let tableDirectory = realm.object(ofType: tableDirectory.self, forPrimaryKey: metadata.ocId) {
+            if withEtag {
+                tableDirectory.etag = metadata.etag
+            }
+            tableDirectory.favorite = metadata.favorite
+            tableDirectory.permissions = metadata.permissions
+            tableDirectory.richWorkspace = metadata.richWorkspace
+            // The folder may have been renamed or moved on the server; its ocId stays the same
+            tableDirectory.serverUrl = directoryServerUrl
+            tableDirectory.lastSyncDate = NSDate()
+        } else {
+            let directory = tableDirectory()
+            directory.account = metadata.account
+            if withEtag {
+                directory.etag = metadata.etag
+            }
+            directory.favorite = metadata.favorite
+            directory.fileId = metadata.fileId
+            directory.ocId = metadata.ocId
+            directory.permissions = metadata.permissions
+            directory.richWorkspace = metadata.richWorkspace
+            directory.serverUrl = directoryServerUrl
+            directory.lastSyncDate = NSDate()
+            realm.add(directory, update: .all)
+        }
+
+        // tableMetadata
+        let results = realm.objects(tableMetadata.self)
+            .filter("account == %@ AND fileName == %@ AND serverUrl == %@", metadata.account, metadata.fileName, metadata.serverUrl)
+        realm.delete(results)
+        realm.add(metadata, update: .all)
     }
 
     /// Asynchronously deletes a directory and all its subdirectories, along with their associated metadata and local files.

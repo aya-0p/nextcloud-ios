@@ -131,22 +131,22 @@
 "_remove_file_"             = "Remove file";
 "_delete_file_"             = "Delete file";
 "_delete_folder_"           = "Delete folder";
+"_leave_share_"             = "Leave share";
 "_size_"                    = "Size";
 "_set_user_status_"         = "Online status";
 "_set_user_status_message_" = "Status message";
 "_open_settings_"           = "Open settings";
 "_settings_account_request_" = "Request account at startup";
 "_alias_"                   = "Alias";
-"_alias_placeholder_"       = "Write alias";
+"_alias_placeholder_"       = "Optional";
 "_alias_footer_"            = "Give your accounts a descriptive name such as Home, Office, School…";
 "_privacy_legal_"           = "Privacy and Legal Policy";
 "_source_code_"             = "Get source code";
 "_account_select_"          = "Select the account";
-"_account_select_to_add_"   = "Select the account to add";
 "_remove_local_account_"    = "Remove local account";
 "_want_delete_account_"     = "Do you want to remove local account?";
-"_prevent_http_redirection_"= "The redirection in HTTP is not permitted.";
-"_http_account_insecure_"   = "This account uses an insecure HTTP server address. Data is transmitted unencrypted.";
+"_http_connection_unencrypted_" = "Unencrypted connection (HTTP)";
+"_http_connection_unencrypted_footer_" = "Your files and password are sent to the server without encryption. Ask your administrator to enable HTTPS.";
 "_https_failed_try_http_"   = "A secure connection could not be established. Do you want to try insecure HTTP instead? Your data will be transmitted unencrypted.";
 "_single_file_conflict_title_" = "File conflict";
 "_multi_file_conflict_title_" = "%@ File conflicts";
@@ -216,7 +216,7 @@
 "_notifications_"               = "Notifications";
 "_quota_space_unlimited_"       = "Unlimited";
 "_quota_space_unknown_"         = "Unknown";
-"_quota_using_"                 = "You are using %@ of %@";
+"_quota_using_"                 = "You are using %1$@ of %2$@";
 "_acknowledgements_"            = "Acknowledgements";
 "_settings_"                    = "Settings";
 "_enter_password_"              = "Enter password …";
@@ -267,15 +267,17 @@
 "_set_log_level_"               = "Set Log level";
 "_connect_server_anyway_"       = "Do you want to connect to the server anyway?";
 "_server_is_trusted_"           = "Do you consider this server trusted?";
-"_connection_error_"            = "Connection error";
-"_login_url_"                   = "Server address https:// …";
-"_login_url_error_"             = "URL error, please verify your server URL";
 "_favorites_"                   = "Favorites";
 "_favorite_short_"              = "Favorite";
 "_tutorial_favorite_view_"      = "Files and folders you mark as favorites will show up here";
 "_tutorial_offline_view_"       = "Files copied here will be available offline.\n\nThey will be synchronized with your cloud.";
 "_tutorial_groupfolders_view_"  = "No team folders yet";
 "_favorite_no_files_"           = "No favorites yet";
+"_on_this_day_"                 = "On this day";
+"_filter_"                      = "Filter";
+"_all_items_"                   = "All items";
+"_media_types_"                 = "Media types";
+"_media_on_this_day_empty_"     = "No photos or videos from this day in past years";
 "_no_camera_information_"                   = "No camera information";
 "_no_lens_information_"                     = "No lens information";
 "_today_"                                   = "Today";
@@ -304,10 +306,6 @@
 "_add_favorites_"               = "Favorite";
 "_share_"                       = "Share";
 "_remove_local_file_"           = "Remove locally";
-"_folders_"                     = "folders";
-"_folder_"                      = "folder";
-"_files_"                       = "files";
-"_file_"                        = "file";
 "_no_file_pull_down_"           = "Upload a file or pull down to refresh";
 "_no_file_no_permission_to_create_" = "You don't have permission to create or upload files in this folder.";
 "_limited_dimension_"           = "Maximum size reached";
@@ -339,15 +337,15 @@
 "_status_upload_error_"         = "Error, waiting to upload";
 "_status_download_error_"       = "Download failed";
 "_select_media_folder_"         = "Set Media folder";
-"_media_viewimage_show_"        = "Show only images";
-"_media_viewvideo_show_"        = "Show only video";
-"_media_show_all_"              = "Show both";
+"_photos_"                      = "Photos";
+"_videos_"                      = "Videos";
+"_media_date_modified_"         = "Last modified";
+"_media_date_captured_"         = "Date taken";
 "_good_morning_"                = "Good morning";
 "_good_day_"                    = "Good day";
 "_good_afternoon_"              = "Good afternoon";
 "_good_evening_"                = "Good evening";
 "_good_night_"                  = "Good night";
-"_servers_"                     = "Servers";
 "_select_server_"               = "Please select a server...";
 
 // MARK: Share
@@ -458,11 +456,11 @@
 "_create_new_diagram_"              = "Diagram";
 "_more_documents_"                  = "More Documents";
 "_go_online_"                       = "Go online to see the document";
+"_onboarding_title_"                = "Welcome to %@";
 "_intro_1_title_"                   = "Keep your data secure and under your control";
 "_intro_2_title_"                   = "Secure collaboration & file exchange";
 "_intro_3_title_"                   = "Easy-to-use web mail, calendaring & contacts";
 "_intro_4_title_"                   = "Screen sharing, online meetings & web conferences";
-"_log_in_"                          = "Log in";
 "_sign_up_"                         = "Sign up with provider";
 "_host_your_own_server_"             = "Host your own server";
 "_ssl_certificate_untrusted_"           = "The certificate for this server is invalid.";
@@ -470,8 +468,6 @@
 "_file_already_exists_"                 = "Could not complete the operation, a file with the same name exists.";
 "_err_permission_microphone_"           = "Please allow Microphone usage from Settings.";
 "_err_permission_photolibrary_"         = "Please allow Photos from Settings.";
-"_qrcode_not_authorized_"   = "This app is not authorized to use the Back Camera.";
-"_qrcode_not_supported_"    = "QR code not supported by the current device.";
 "_create_voice_memo_"       = "Create voice memo";
 "_voice_memo_start_"        = "Tap to start";
 "_voice_memo_stop_"         = "Tap to stop";
@@ -502,6 +498,7 @@
 "_monthly_"                 = "Monthly";
 "_yearly_"                  = "Yearly";
 "_daily_"                   = "Daily";
+"_login_url_"               = "Server address https:// …";
 "_login_address_detail_"    = "The link to your %@ web interface when you open it in the browser.";
 "_go_to_page_"              = "Go to page";
 "_page_"                    = "Page";
@@ -532,8 +529,6 @@
 "_description_lockscreenwidget_"    = "Keep an eye on available space and recent activity";
 
 "_keep_running_"            = "Keep the app running for a better user experience.";
-"_apps_nextcloud_detect_"   = "Detected %@ apps";
-"_add_existing_account_"    = "Other %@ Apps has been detected, do you want to add an existing account?";
 "_status_in_progress_"      = "Status reading in progress …";
 "_status_e2ee_on_server_"   = "The end-to-end encryption is already configured in the server but not yet enabled on this device.";
 "_status_e2ee_not_setup_"   = "The end-to-end encryption is not yet configured on the server.";
@@ -629,6 +624,8 @@
 "_no_assistant_installed_"  = "Assistant is not installed on this server. Ask your administrator to install the Assistant app";
 "_open_in_office_" = "Open in Office";
 "_select_date_" = "Select date";
+"_year_" = "Year";
+"_month_" = "Month";
 "_always_play_with_vlc_" = "Always play with VLC";
 "_account_not_available_" = "Account not available";
 "_autoupload_active_other_account_title_" = "Auto upload is already active";
@@ -680,14 +677,6 @@
 "_assistant_error_load_messages_" = "Could not load messages. Please try again.";
 "_assistant_error_generate_response_" = "Could not generate response. Please try again.";
 
-// MARK: Client certificate
-"_no_client_cert_found_"         = "The server is requesting a client certificate.";
-"_no_client_cert_found_desc_"    = "Do you want to install a TLS client certificate? \n Note that the .p12 certificate must be installed on your device first by clicking on it and installing it as an Identitity Certificate Profile in Settings. The certificate MUST also have a password as that is a requirement by iOS.";
-"_client_cert_enter_password_"   = "Enter the password for the chosen certificate";
-"_client_cert_wrong_password_"   = "Sorry, you entered an invalid password.";
-
-// MARK: Login poll
-
 // MARK: File name validator
 "_file_name_validator_error_reserved_name_" = "\"%@\" is a forbidden name.";
 "_file_name_new_extension_" = "Changing the extension might cause this file to open in a different application.";
@@ -736,8 +725,11 @@
 "_e2ee_no_generate_key_" = "End-to-end encryption error, cannot generate key";
 "_e2ee_no_metadata_key_found_" = "End-to-end encryption error, cannot decrypt metadata key";
 "_e2ee_read_only_" = "This encrypted folder uses an archived key set and is available as read-only.";
+"_read_only_" = "Read-only";
 "_e2ee_server_key_changed_" = "The end-to-end encryption keys for this account changed on another device. Enter the new passphrase to update this device. Storage spaces associated with previous keys will remain available as read-only.";
 "_e2ee_server_key_changed_title_" = "Encryption keys changed";
+"_e2ee_update_keys_" = "Update keys";
+"_e2ee_keys_updated_" = "Encryption keys updated";
 "_e2ee_no_user_found_" = "End-to-end encryption error, user not found";
 "_e2ee_no_signature_found_" = "End-to-end encryption error, no signature found";
 "_e2ee_counter_check_" = "End-to-end encryption error, the counter is lower than the previous one";
@@ -802,7 +794,7 @@
 "_albums_list_empty_subheading_"                    = "You can organize all your photos in as many albums as you like. You haven't created an album yet.";
 "_albums_list_empty_new_album_btn_"                 = "Create album";
 "_albums_list_own_albums_heading_"                  = "My albums";
-"_albums_list_date_range_"                          = "%@ to %@";
+"_albums_list_date_range_"                          = "%1$@ to %2$@";
 "_albums_list_new_album_popup_title_"               = "Create new Album";
 "_albums_list_new_album_popup_desc_"                = "Please enter an album name between 3 and 30 characters.";
 "_albums_list_new_album_popup_hint_"                = "Album's name";
@@ -817,6 +809,32 @@
 "_albums_photos_delete_album_btn_"                  = "Delete Album";
 "_albums_delete_album_popup_title_"                 = "Delete Album?";
 "_albums_delete_album_popup_desc_"                  = "Are you sure you want to delete this album? This action cannot be undone.";
+"_albums_list_shared_albums_heading_"               = "Shared with you";
+"_albums_shared_by_"                                = "Shared by %@";
+"_albums_leave_album_btn_"                          = "Leave Album";
+"_albums_leave_album_popup_title_"                  = "Leave Album?";
+"_albums_leave_album_popup_desc_"                   = "The album will no longer appear in your albums. The owner and the other people it is shared with keep it.";
+"_albums_share_album_title_"                        = "Share Album";
+"_albums_share_search_prompt_"                      = "Add people or groups";
+"_albums_share_people_heading_"                     = "People";
+"_albums_share_no_people_"                          = "Only you can see this album.";
+"_albums_share_group_"                              = "Group";
+"_albums_share_public_link_"                        = "Public link";
+"_albums_share_public_link_desc_"                   = "Anyone with the link can see the photos in this album.";
+"_photo_map_"                                       = "Map";
+"_photo_map_empty_"                                 = "No geotagged photos";
+"_photo_map_empty_desc_"                            = "Photos taken with a device recording its location are shown on this map.";
+"_places_"                                          = "Places";
+"_places_empty_"                                    = "No places";
+"_places_empty_desc_"                               = "Photos taken with a device recording its location are grouped here by city.";
+"_tags_empty_"                                      = "No tags";
+"_tags_empty_desc_"                                 = "Photos you tag in Files or in the Photos app are grouped here by tag.";
+"_shared_with_you_"            = "Shared with you";
+"_folders_"                                         = "Folders";
+"_photo_folder_empty_"                              = "No photos in here";
+"_photo_folder_empty_desc_"                         = "Folders holding photos or videos show up here.";
+"_use_as_media_folder_"                             = "Use as Media folder";
+"_tag_no_photos_"                                   = "No photos or videos with this tag";
 "_add_to_album_"                                     = "Add to Album";
 "_remove_from_album_"                               = "Remove from Album";
 "_want_remove_from_album_"                          = "Do you really want to remove from Album?";
@@ -847,7 +865,7 @@
 "_share_import_preparing_" = "Preparing shared files…";
 "_share_import_failed_" = "Some shared files could not be prepared. Review the files before uploading.";
 "_share_import_no_files_" = "The shared files could not be prepared.";
-"_share_import_item_error_" = "File %d: %@";
+"_share_import_item_error_" = "File %1$d: %2$@";
 
 /* Share extension upload conflicts */
 "_share_conflict_title_" = "Files already exist";
@@ -888,5 +906,7 @@
 "_error_title_favorite_" = "Couldn't update the favorite for “%@”";
 "_error_title_create_document_" = "Couldn't create “%@”";
 "_error_title_open_document_" = "Couldn't open “%@”";
+"_error_title_login_" = "Couldn't log in";
 "_error_password_incorrect_" = "The password is incorrect.";
 "_error_file_busy_" = "The file is still being transferred. Try again later.";
+"_error_login_server_not_found_" = "No server was found at this address.";

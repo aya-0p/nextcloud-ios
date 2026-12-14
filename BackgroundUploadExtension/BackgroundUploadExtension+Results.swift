@@ -31,6 +31,26 @@ extension BackgroundUploadExtension {
         return shouldSuspend
     }
 
+    /// Classifies a failed attempt and applies its account-level effects: invalid credentials
+    /// suspend the account at once, and a file out of attempts counts toward the failure limit.
+    func classifyUploadFailure(metadata: tableMetadata, job: PHAssetResourceUploadJob) -> UploadFailureOutcome {
+        let queueSuspended = preferences.isBackgroundUploadSuspended(account: metadata.account)
+
+        if isAuthenticationFailure(job: job) {
+            preferences.setBackgroundUploadSuspended(true, account: metadata.account)
+            return .authenticationRequired
+        }
+
+        if !canAutomaticallyRetry(metadata: metadata) {
+            if !queueSuspended, recordTerminalUploadFailure(metadata: metadata) {
+                logError("Suspended background upload after \(maximumConsecutiveBackgroundUploadFailures) consecutive asset failures for account \(metadata.account)")
+            }
+            return .retryLimitReached
+        }
+
+        return queueSuspended ? .queueSuspended : .retry
+    }
+
     /// Detects authentication failures from normalized response headers or the sanitized URL error.
     /// The shared classification keeps retry and acknowledgement behavior consistent.
     func isAuthenticationFailure(job: PHAssetResourceUploadJob) -> Bool {
@@ -60,23 +80,8 @@ extension BackgroundUploadExtension {
                 ? "<redacted>"
                 : header.value
         } ?? [:]
-        let state: String
+        let state = NCBackgroundUploadExtensionManager.stateName(job.state)
         let type: String
-
-        switch job.state {
-        case .registered:
-            state = "registered"
-        case .pending:
-            state = "pending"
-        case .failed:
-            state = "failed"
-        case .succeeded:
-            state = "succeeded"
-        case .cancelled:
-            state = "cancelled"
-        @unknown default:
-            state = "unknown"
-        }
 
         switch job.type {
         case .upload:
@@ -126,6 +131,42 @@ extension BackgroundUploadExtension {
         logError("Background upload failed for \(metadata.fileName), account: \(metadata.account), job: \(job.localIdentifier), error: \(error.logDescription)")
     }
 
+    /// Checks for an existing destination only after a protected PUT failed.
+    /// PhotoKit sanitizes HTTP errors, so a generic failure cannot be assumed to be HTTP 412.
+    /// Returns nil for ordinary failures, false to retain a result that could not be persisted,
+    /// or true once the existing resource is recorded and the transfer metadata is removed.
+    func processExistingUpload(metadata: tableMetadata, job: PHAssetResourceUploadJob) async -> Bool? {
+        guard job.state == .failed,
+              job.destination.value(forHTTPHeaderField: "If-None-Match") == "*",
+              !isAuthenticationFailure(job: job),
+              database.getTableAccount(account: metadata.account)?.autoUploadForceReupload == false else { return nil }
+
+        let result = await NextcloudKit.shared.readFileOrFolderAsync(serverUrlFileName: metadata.serverUrlFileName, depth: "0", account: metadata.account)
+        guard result.error == .success, result.files?.count == 1, let file = result.files?.first else { return nil }
+        let remote = await NCManageDatabaseCreateMetadata().convertFileToMetadataAsync(file)
+        guard !remote.directory, !remote.ocId.isEmpty else { return nil }
+
+        // Stop or a new upload session may have replaced this transfer while checking the server.
+        guard let account = database.getTableAccount(account: metadata.account),
+              account.autoUploadStart, !account.autoUploadForceReupload,
+              let current = await database.getMetadataAsync(backgroundUploadJobIdentifier: job.localIdentifier),
+              current.ocId == metadata.ocId, !current.backgroundUploadCancellationRequested else { return false }
+
+        do {
+            guard try await NCBackgroundUploadExtensionManager.shared.recordConfirmedUpload(current, fileId: remote.fileId, sessionIdentifier: account.autoUploadSessionIdentifier) else { return false }
+        } catch {
+            logError("Unable to record existing background upload file \(current.fileName): \(error)")
+            return false
+        }
+
+        await database.deleteMetadataAsync(predicate: NSPredicate(
+            format: "ocId == %@ AND backgroundUploadJobIdentifier == %@ AND backgroundUploadCancellationRequested == false",
+            current.ocId, job.localIdentifier
+        ))
+        logInfo("Skipped existing background upload file \(current.fileName), job: \(job.localIdentifier)")
+        return true
+    }
+
     /// Applies Nextcloud response metadata and records the asset as successfully auto-uploaded.
     /// A missing `oc-fileid` converts the result to an upload error and requires manual recovery.
     func processUploadSuccess(metadata: tableMetadata, job: PHAssetResourceUploadJob) async -> Bool {
@@ -144,11 +185,7 @@ extension BackgroundUploadExtension {
     func persistMetadataState(_ state: MetadataState, metadata: tableMetadata, sessionIdentifier: String? = nil) async {
         let expectedJobIdentifier = metadata.backgroundUploadJobIdentifier
         switch state {
-        case let .uploading(jobIdentifier, incrementRetryCount):
-            if incrementRetryCount, metadata.backgroundUploadRetryCount < Int.max {
-                metadata.backgroundUploadRetryCount += 1
-            }
-
+        case let .uploading(jobIdentifier):
             metadata.backgroundUploadJobIdentifier = jobIdentifier
             metadata.backgroundUploadNextRetryDate = nil
             metadata.sessionDate = Date()

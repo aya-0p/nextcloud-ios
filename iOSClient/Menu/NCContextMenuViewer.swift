@@ -47,6 +47,8 @@ class NCContextMenuViewer: NSObject {
         var deleteActions: [UIMenuElement] = []
         let localFile = database.getTableLocalFile(predicate: NSPredicate(format: "ocId == %@", metadata.ocId))
         let isOffline = localFile?.offline == true
+        // File actions would reach the owner's file, which the account cannot change.
+        let isFileOfAccount = !metadata.isSharedAlbumPhoto
 
         if !webView,
            metadata.canShare {
@@ -60,7 +62,7 @@ class NCContextMenuViewer: NSObject {
             )
         }
 
-        if shouldShowDetails(for: capabilities) {
+        if isFileOfAccount, shouldShowDetails(for: capabilities) {
             topMenuItems.append(
                 NCContextMenuActions.detail(
                     metadata: metadata,
@@ -70,11 +72,11 @@ class NCContextMenuViewer: NSObject {
             )
         }
 
-        if onToggleFavorite != nil || !metadata.lock {
+        if isFileOfAccount, onToggleFavorite != nil || !metadata.lock {
             topMenuItems.append(NCContextMenuActions.favorite(metadata: metadata, onToggle: onToggleFavorite))
         }
 
-        if !webView {
+        if !webView, isFileOfAccount {
             openingActions.append(NCContextMenuActions.viewInFolder(metadata: metadata, controller: controller, viewController: viewController))
         }
 
@@ -83,31 +85,35 @@ class NCContextMenuViewer: NSObject {
             openingActions.append(contentsOf: makePDFActions())
         }
 
-        if !webView,
+        if !webView, isFileOfAccount,
            metadata.isRenameable {
             editingActions.append(NCContextMenuActions.rename(
                 metadata: metadata,
                 presenter: viewController ?? controller,
                 windowScene: windowScene
             ) { [weak viewController = self.viewController] renamedMetadata in
-                (viewController as? NCVideoAVPlayerViewController)?.updateMetadata(renamedMetadata)
-                (viewController as? NCVideoVLCViewController)?.updateMetadata(renamedMetadata)
+                if let player = viewController as? NCVideoAVPlayerViewController,
+                   let model = player.mediaViewerModel {
+                    player.updateMetadata(model.viewerItem(from: renamedMetadata))
+                } else if let player = viewController as? NCVideoVLCViewController,
+                          let model = player.mediaViewerModel {
+                    player.updateMetadata(model.viewerItem(from: renamedMetadata))
+                }
             })
         }
 
-        if !webView,
+        if !webView, isFileOfAccount,
            metadata.isCopyableMovable {
             editingActions.append(NCContextMenuActions.moveOrCopy(metadatas: [metadata], account: metadata.account, controller: controller))
         }
 
-        if !webView,
-           metadata.isImage,
+        if !webView, isFileOfAccount,
            metadata.isModifiableWithQuickLook,
-           utilityFileSystem.fileSizeIfExists(metadata) {
-            editingActions.append(makeModifyPhoto())
+           NCNetworking.shared.isOnline || utilityFileSystem.fileSizeIfExists(metadata) {
+            editingActions.append(makeModifyWithQuickLook())
         }
 
-        if !webView,
+        if !webView, isFileOfAccount,
            metadata.canSetAsAvailableOffline {
             savingActions.append(NCContextMenuActions.setAvailableOffline(metadatas: [metadata], isAnyOffline: isOffline, controller: controller))
         }
@@ -124,7 +130,7 @@ class NCContextMenuViewer: NSObject {
             savingActions.append(NCContextMenuActions.saveAsScan(metadata: metadata, sceneIdentifier: controller.sceneIdentifier))
         }
 
-        if !webView,
+        if !webView, isFileOfAccount,
            metadata.isDeletable {
             deleteActions.append(NCContextMenuActions.delete(metadata: metadata, controller: controller, presentViewController: viewController))
         }
@@ -289,12 +295,19 @@ class NCContextMenuViewer: NSObject {
         ]
     }
 
-    private func makeModifyPhoto() -> UIAction {
+    private func makeModifyWithQuickLook() -> UIAction {
         return UIAction(
-            title: NSLocalizedString("_modify_", comment: ""),
+            title: NSLocalizedString("_edit_", comment: ""),
             image: utility.loadImage(named: "pencil.tip.crop.circle", colors: [NCBrandColor.shared.iconImageColor])
         ) { _ in
             Task {
+                if !self.utilityFileSystem.fileSizeIfExists(self.metadata) {
+                    // Only a preview is on the device: let the media viewer download the original first.
+                    guard let viewer = self.viewController as? NCMediaViewerHostingController,
+                          await viewer.downloadOriginalForEditing(self.metadata) else {
+                        return
+                    }
+                }
                 await NCNetworking.shared.transferDispatcher.notifyAllDelegates { delegate in
                     delegate.transferChange(
                         networkingStatus: NCGlobal.shared.networkingStatusDownloaded,

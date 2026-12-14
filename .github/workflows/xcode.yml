@@ -4,10 +4,12 @@
 name: Build and test main target
 
 on:
-  push:
-    branches:
-      - master
-      - develop
+  # Pull requests are already tested before they merge, so pushes to master do not run again:
+  # those runs only kept the shared macOS runners busy while pull requests waited.
+  # A nightly run on master still catches problems that only show up after merging.
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
   pull_request:
     types:
       - synchronize
@@ -18,6 +20,11 @@ on:
       - master
       - develop
 
+# Cancel superseded runs of the same pull request or branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 env:
   PROJECT: Nextcloud.xcodeproj
   DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.2
@@ -27,10 +34,42 @@ env:
   PHP_VERSION: 8.3
 
 jobs:
+  # "Build" is a required status check, so a plain `paths-ignore` would leave it pending forever.
+  # Instead, skip the jobs when a pull request only changes translations or docs: skipped jobs count as passed.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.draft == false
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+    - id: filter
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        if [ "${{ github.event_name }}" != "pull_request" ]; then
+          echo "code=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        # Run everything if the file list cannot be fetched or is truncated (the API lists at most 3000 files).
+        if ! files=$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR_NUMBER/files" --jq '.[].filename') \
+          || [ "$(printf '%s\n' "$files" | wc -l)" -ge 3000 ]; then
+          echo "code=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        code=$(printf '%s\n' "$files" | grep -vE '^iOSClient/Supporting Files/[^/]+\.lproj/|\.md$|\.license$|^LICENSES/|^REUSE\.toml$|^\.github/ISSUE_TEMPLATE/' | grep -q . && echo true || echo false)
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        echo "Code changes: $code"
+
   build:
     name: Build
     runs-on: xcode-27
-    if: github.event.pull_request.draft == false
+    needs: [changes]
+    # Also build if the "changes" job failed, so a broken filter never turns into a skipped (green) required check.
+    if: ${{ !cancelled() && github.event.pull_request.draft == false && needs.changes.outputs.code != 'false' }}
 
     steps:
     - uses: actions/checkout@v7
@@ -65,7 +104,7 @@ jobs:
     timeout-minutes: 40
     needs: [build]
 
-    if: github.event.pull_request.draft == false
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     
     steps:
     - uses: actions/checkout@v7

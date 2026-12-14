@@ -156,5 +156,49 @@
 			<string>%d grianghraf agus físeán</string>
 		</dict>
 	</dict>
+	<key>_folders_count_</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@folders@</string>
+		<key>folders</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld fillteán</string>
+			<key>two</key>
+			<string>%ld fillteán</string>
+			<key>few</key>
+			<string>%ld fillteán</string>
+			<key>many</key>
+			<string>%ld fillteán</string>
+			<key>other</key>
+			<string>%ld fillteán</string>
+		</dict>
+	</dict>
+	<key>_files_count_</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@files@</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld comhad</string>
+			<key>two</key>
+			<string>%ld comhad</string>
+			<key>few</key>
+			<string>%ld comhad</string>
+			<key>many</key>
+			<string>%ld comhad</string>
+			<key>other</key>
+			<string>%ld comhad</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

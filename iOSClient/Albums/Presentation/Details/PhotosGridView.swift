@@ -11,7 +11,10 @@ struct PhotosGridView: View {
 
     let photos: [AlbumPhoto]
     let albumTitle: String
-    let onRemovePhoto: (AlbumPhoto) -> Void
+    /// nil when photos cannot be removed, as in a place.
+    let onRemovePhoto: ((AlbumPhoto) -> Void)?
+    /// Shown between the cover and the photos, as the subfolders of a folder.
+    private let header: AnyView?
 
     @State private var photoToRemove: AlbumPhoto?
     @State private var openingPhoto: AlbumPhoto?
@@ -20,12 +23,14 @@ struct PhotosGridView: View {
         controller: NCMainTabBarController,
         photos: [AlbumPhoto],
         albumTitle: String,
-        onRemovePhoto: @escaping (AlbumPhoto) -> Void
+        onRemovePhoto: ((AlbumPhoto) -> Void)?,
+        header: AnyView? = nil
     ) {
         self.controller = controller
         self.photos = photos
         self.albumTitle = albumTitle
         self.onRemovePhoto = onRemovePhoto
+        self.header = header
     }
 
     private func columns(for width: CGFloat) -> [GridItem] {
@@ -90,6 +95,8 @@ struct PhotosGridView: View {
                         .buttonStyle(.plain)
                     }
 
+                    header
+
                     LazyVGrid(columns: columns(for: geometry.size.width), spacing: 1) {
                         ForEach(sortedPhotos) { photo in
                             Button {
@@ -99,13 +106,15 @@ struct PhotosGridView: View {
                             }
                             .disabled(openingPhoto != nil)
                             .contextMenu {
-                                Button(role: .destructive) {
-                                    photoToRemove = photo
-                                } label: {
-                                    Label(
-                                        NSLocalizedString("_remove_from_album_", comment: ""),
-                                        systemImage: "minus.circle"
-                                    )
+                                if onRemovePhoto != nil {
+                                    Button(role: .destructive) {
+                                        photoToRemove = photo
+                                    } label: {
+                                        Label(
+                                            NSLocalizedString("_remove_from_album_", comment: ""),
+                                            systemImage: "minus.circle"
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -133,7 +142,7 @@ struct PhotosGridView: View {
             presenting: photoToRemove
         ) { photo in
             Button(NSLocalizedString("_remove_from_album_", comment: ""), role: .destructive) {
-                onRemovePhoto(photo)
+                onRemovePhoto?(photo)
             }
             Button(NSLocalizedString("_cancel_", comment: ""), role: .cancel) {}
         } message: { _ in
@@ -184,14 +193,14 @@ struct PhotosGridView: View {
         let model = NCMediaViewerModel(
             currentMetadata: selected,
             ocIds: ocIds,
-            session: NCSession.shared.getSession(account: account),
+            account: account,
             loader: NCMediaViewerLoader()
         )
         NCMediaViewerPresenter.shared.show(
             model: model,
             viewerTransitionSource: nil,
             from: controller.view,
-            contextMenuController: nil
+            contextMenuController: controller
         )
     }
 }

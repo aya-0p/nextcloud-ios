@@ -41,7 +41,14 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
     // whether the displayed folder is E2EE; refreshed on each collection view data-source pass
     internal var isCurrentDirectoryE2EE = false
     // whether the displayed E2EE folder was decoded with active or archived keys
-    internal var endToEndKeySetAccess: NCEndToEndKeySetAccess = .unavailable
+    internal var endToEndKeySetAccess: NCEndToEndKeySetAccess = .unavailable {
+        didSet {
+            guard endToEndKeySetAccess != oldValue else {
+                return
+            }
+            updateReadOnlyIndicator(announce: !oldValue.isReadOnly)
+        }
+    }
     internal var fileSelect: [String] = []
     internal var metadataFolder: tableMetadata?
     internal var richWorkspaceText: String?
@@ -99,14 +106,11 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
     internal var emptyDataPortaitOffset: CGFloat = 0
     internal var emptyDataLandscapeOffset: CGFloat = -20
 
-    internal var lastScale: CGFloat = 1.0
-    internal var currentScale: CGFloat = 1.0
+    internal let columnsPinchTransition = NCColumnsPinchTransition()
     internal var maxColumns: Int {
         max(1, Int(collectionView.bounds.width / 55))
     }
-    internal var transitionColumns = false
     internal var numberOfColumns: Int = 0
-    internal var lastNumberOfColumns: Int = 0
 
     internal let heightHeaderRecommendations: CGFloat = 160
     internal let heightHeaderSection: CGFloat = 30
@@ -250,11 +254,6 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
 
                 // Stop the refresh control after data is loaded
                 self.refreshControl.endRefreshing()
-
-                // Wait 1.5 seconds before resetting the button alpha
-                try? await Task.sleep(for: .seconds(1.5))
-                // (+)
-                self.mainNavigationController?.menuPlus?.resetPlusButtonAlpha()
             }
         }
 
@@ -289,9 +288,13 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
             }
         }
 
-        NotificationCenter.default.addObserver(forName: NSNotification.Name(rawValue: self.global.notificationCenterUserInteractionMonitor), object: nil, queue: .main) { _ in
-            Task {
-                await self.debouncerReloadData.resume()
+        // A reload recreates the cells and would close a menu the user has open:
+        // hold reloads back while any menu is open.
+        for name in [NCMenuPresentationMonitor.menuWillShowNotification, NCMenuPresentationMonitor.menuDidHideNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await self?.syncReloadDataWithOpenMenus()
+                }
             }
         }
 
@@ -325,6 +328,7 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
             navigationController?.navigationBar.topItem?.title = titlePreviusFolder
         }
         navigationItem.title = titleCurrentFolder
+        updateReadOnlyIndicator(announce: false)
 
         if tabBarSelect == nil {
             tabBarSelect = NCCollectionViewCommonSelectTabBar(controller: self.controller, viewController: self, delegate: self)
@@ -360,7 +364,6 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
 
-        NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive(_:)), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(closeRichWorkspaceWebView), name: NSNotification.Name(rawValue: global.notificationCenterCloseRichWorkspaceWebView), object: nil)
     }
 
@@ -401,7 +404,6 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
             await NCNetworking.shared.transferDispatcher.removeDelegate(self)
         }
 
-        NotificationCenter.default.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: NSNotification.Name(rawValue: global.notificationCenterCloseRichWorkspaceWebView), object: nil)
     }
 
@@ -431,11 +433,6 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
     }
 
     // MARK: - NotificationCenter
-
-    @objc func applicationWillResignActive(_ notification: NSNotification) {
-        // (+)
-        self.mainNavigationController?.menuPlus?.resetPlusButtonAlpha()
-    }
 
     @objc func closeRichWorkspaceWebView() {
         Task {
@@ -528,6 +525,22 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
             (navigationController as? NCMainNavigationController)?.configureSidebarButton()
         }
         self.navigationItem.title = self.titleCurrentFolder
+    }
+
+    // MARK: - READ-ONLY
+
+    /// Tells the user that the folder is read-only without touching the cells:
+    /// a navigation bar subtitle on iOS 26 and later, a one-time banner on earlier versions.
+    func updateReadOnlyIndicator(announce: Bool) {
+        if #available(iOS 26.0, *) {
+            navigationItem.subtitle = endToEndKeySetAccess.navigationSubtitle
+        } else if announce,
+                  endToEndKeySetAccess.isReadOnly,
+                  viewIfLoaded?.window != nil {
+            Task {
+                await showInfoBanner(windowScene: windowScene, text: "_e2ee_read_only_")
+            }
+        }
     }
 
     // MARK: - SEARCH
@@ -662,7 +675,18 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
 
     @MainActor
     func reloadDataSource() async {
-        if !isSearchingMode {
+        if isSearchingMode {
+            // Search results are not searched again: show their local changes (favorite, rename,
+            // pending delete) from the database and sort them with the current options.
+            let searchDataSource = dataSource
+            let ocIds = searchDataSource.getMetadatas().map(\.ocId)
+            let current = await database.getMetadatasAsync(predicate: NSPredicate(format: "ocId IN %@", ocIds)) ?? []
+            // A search that ended meanwhile has its own, newer results.
+            if isSearchingMode, dataSource === searchDataSource {
+                dataSource.update(with: current)
+                dataSource.sortAgain(layoutForView: layoutForView, account: session.account)
+            }
+        } else {
             Task.detached {
                 if await self.isRecommendationActived() {
                     await self.networking.createRecommendations(session: self.session, serverUrl: self.serverUrl, collectionView: self.collectionView)
@@ -678,6 +702,27 @@ class NCCollectionViewCommon: UIViewController, NCAccountSettingsModelDelegate, 
     }
 
     func getServerData(forced: Bool = false) async { }
+
+    /// Pauses `debouncerReloadData` while a menu is open and resumes it when all menus are closed.
+    ///
+    /// Pausing and resuming hop to the debouncer actor, so a menu can open or close
+    /// in between. The loop checks the state again afterwards until both agree.
+    @MainActor
+    func syncReloadDataWithOpenMenus() async {
+        while true {
+            let isMenuVisible = NCMenuPresentationMonitor.shared.isMenuVisible
+
+            if isMenuVisible {
+                await debouncerReloadData.pause()
+            } else {
+                await debouncerReloadData.resume()
+            }
+
+            if NCMenuPresentationMonitor.shared.isMenuVisible == isMenuVisible {
+                return
+            }
+        }
+    }
 
     // MARK: - Push metadata
 
@@ -924,8 +969,14 @@ extension NCCollectionViewCommon: NCTransferDelegate {
     func transferReloadDataSource(serverUrl: String?, requestData: Bool, status: Int?) {
         Task {
             if self.isSearchingMode {
-                await self.debouncerNetworkSearch.call {
-                    await self.search()
+                if requestData {
+                    await self.debouncerNetworkSearch.call {
+                        await self.search()
+                    }
+                } else {
+                    await self.debouncerReloadDataSource.call {
+                        await self.reloadDataSource()
+                    }
                 }
                 return
             }

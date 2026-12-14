@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import UIKit
-import SwiftUI
 import NextcloudKit
 @preconcurrency import WebKit
 
@@ -18,32 +17,49 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
     var imageIcon: UIImage?
     var webView = WKWebView()
     var bottomConstraint: NSLayoutConstraint?
-    private var isUpdatingFavorite = false {
-        didSet { foldedCommandBar?.rootView.isUpdatingFavorite = isUpdatingFavorite }
-    }
+    private var isClosingTextEditor = false
+    private var isUpdatingFavorite = false
 
     // IPHONE DUO EXPERIMENTAL
-    private static let isAdaptiveLayoutEnabled = false
-    private static let commandBarSpacing: CGFloat = 2
-
     private var usesAdaptiveLayout: Bool {
         guard #available(iOS 27.1, *) else { return false }
-        return Self.isAdaptiveLayoutEnabled
+        return true
     }
 
     private final class AdaptiveEditorWebView: WKWebView {
+        /// Hide the form accessory bar only while the editor sits above the fold.
+        var hidesInputAccessory = false {
+            didSet {
+                guard hidesInputAccessory != oldValue else { return }
+                reloadInputViewsOfFirstResponder()
+            }
+        }
+
         override var inputAccessoryView: UIView? {
-            nil
+            hidesInputAccessory ? nil : super.inputAccessoryView
+        }
+
+        private func reloadInputViewsOfFirstResponder() {
+            if isFirstResponder {
+                reloadInputViews()
+            } else if let responder = firstResponderInSubviews(of: self) {
+                responder.reloadInputViews()
+            }
+        }
+
+        private func firstResponderInSubviews(of view: UIView) -> UIView? {
+            for subview in view.subviews {
+                if subview.isFirstResponder { return subview }
+                if let found = firstResponderInSubviews(of: subview) { return found }
+            }
+            return nil
         }
     }
 
     private var foldedBottomConstraint: NSLayoutConstraint?
-    private var foldedCommandBar: UIHostingController<NCDirectEditingCommandBar>?
-    private var foldedCommandBarBottomConstraint: NSLayoutConstraint?
     private var foldSeparatorView: UIView?
     private var foldSeparatorCenterConstraint: NSLayoutConstraint?
     private var isViewerVisible = false
-    private var navigationBarWasHidden: Bool?
     private var isTextReadyForFocus = false
     private var didFinishEditorNavigation = false
     private var foldFocusAttempt: UUID?
@@ -124,6 +140,18 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
         navigationItem.trailingItemGroups = [group]
         navigationItem.leftBarButtonItems = nil
 
+        if editor == global.editorText {
+            let backButton = UIBarButtonItem(
+                image: UIImage(systemName: "chevron.backward"),
+                style: .plain,
+                target: self,
+                action: #selector(closeEditor)
+            )
+            backButton.accessibilityLabel = NSLocalizedString("_back_", comment: "")
+            navigationItem.hidesBackButton = true
+            navigationItem.leftBarButtonItem = backButton
+        }
+
         // Prevent back navigation gesture of iOS >= 26 as that can cause unintended swipe backs
         if #available(iOS 26.0, *) {
             navigationController?.interactiveContentPopGestureRecognizer?.isEnabled = false
@@ -156,11 +184,11 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
         webView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 0).isActive = true
         webView.rightAnchor.constraint(equalTo: view.safeAreaLayoutGuide.rightAnchor, constant: 0).isActive = true
         webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor).isActive = true
-        bottomConstraint = webView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        bottomConstraint = webView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
         bottomConstraint?.isActive = true
 
         if #available(iOS 27.1, *), usesAdaptiveLayout {
-            configureFoldedCommandBar()
+            foldedBottomConstraint = webView.bottomAnchor.constraint(equalTo: view.topAnchor)
             configureFoldSeparator()
         }
 
@@ -176,43 +204,6 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
 
     deinit {
         print("dealloc")
-    }
-
-    @available(iOS 27.1, *)
-    private func configureFoldedCommandBar() {
-        let commandBar = NCDirectEditingCommandBar(fileName: metadata.fileNameView, isFavorite: metadata.favorite) { [weak self] in
-            self?.viewUnload()
-        } onDetails: { [weak self] in
-            guard let self else { return }
-            NCCreate().createShare(
-                controller: self.controller,
-                presentViewController: self.tabBarController,
-                metadata: self.metadata,
-                page: .activity
-            )
-        } onToggleFavorite: { [weak self] in
-            self?.toggleFavorite()
-        }
-        let hostingController = UIHostingController(rootView: commandBar)
-        hostingController.safeAreaRegions = []
-        addChild(hostingController)
-
-        let bar: UIView = hostingController.view
-        bar.backgroundColor = .clear
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.isHidden = true
-        view.addSubview(bar)
-        let bottom = bar.bottomAnchor.constraint(equalTo: view.topAnchor)
-        NSLayoutConstraint.activate([
-            bottom,
-            bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            bar.heightAnchor.constraint(equalToConstant: NCDirectEditingCommandBar.height)
-        ])
-        hostingController.didMove(toParent: self)
-        foldedCommandBar = hostingController
-        foldedCommandBarBottomConstraint = bottom
-        foldedBottomConstraint = webView.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -Self.commandBarSpacing)
     }
 
     private func configureFoldSeparator() {
@@ -239,13 +230,11 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
               #available(iOS 27.1, *),
               let bottomConstraint,
               let foldedBottomConstraint,
-              let foldedCommandBarBottomConstraint,
               let foldSeparatorCenterConstraint else {
             return
         }
 
         let safeFrame = view.safeAreaLayoutGuide.layoutFrame
-        let commandBarSpace = NCDirectEditingCommandBar.height + Self.commandBarSpacing
         let fold = view.reservedRegions(kind: .division)
             .filter(\.isActive)
             .map { safeFrame.intersection($0.frame) }
@@ -254,15 +243,15 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
                     frame.width >= safeFrame.width - 1 &&
                     frame.width > frame.height &&
                     frame.height > 0 &&
-                    frame.minY >= safeFrame.minY + commandBarSpace &&
+                    frame.minY > safeFrame.minY &&
                     frame.maxY < safeFrame.maxY
             }
 
         let isFolded = fold != nil
         if let fold {
-            let barBottom = fold.minY - view.bounds.minY
-            if foldedCommandBarBottomConstraint.constant != barBottom {
-                foldedCommandBarBottomConstraint.constant = barBottom
+            let editorBottom = fold.minY - view.bounds.minY
+            if foldedBottomConstraint.constant != editorBottom {
+                foldedBottomConstraint.constant = editorBottom
             }
             let separatorCenter = fold.midY - view.bounds.minY
             if foldSeparatorCenterConstraint.constant != separatorCenter {
@@ -279,26 +268,10 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
                 bottomConstraint.isActive = true
                 foldFocusAttempt = nil
             }
-            webView.scrollView.contentInsetAdjustmentBehavior = isFolded ? .never : .automatic
-            webView.scrollView.topEdgeEffect.isHidden = isFolded
         }
-        let hidesFoldedControls = !(isFolded && didFinishEditorNavigation)
-        foldedCommandBar?.view.isHidden = hidesFoldedControls
-        foldSeparatorView?.isHidden = hidesFoldedControls
-        updateAdaptiveNavigationBar(hidden: isFolded && isViewerVisible)
+        foldSeparatorView?.isHidden = !(isFolded && didFinishEditorNavigation)
+        (webView as? AdaptiveEditorWebView)?.hidesInputAccessory = isFolded
         requestFoldedTextFocus()
-    }
-
-    private func updateAdaptiveNavigationBar(hidden: Bool, animated: Bool = false) {
-        if hidden {
-            guard navigationBarWasHidden == nil, let navigationController,
-                  navigationController.topViewController === self else { return }
-            navigationBarWasHidden = navigationController.isNavigationBarHidden
-            navigationController.setNavigationBarHidden(true, animated: animated)
-        } else if let navigationBarWasHidden {
-            self.navigationBarWasHidden = nil
-            navigationController?.setNavigationBarHidden(navigationBarWasHidden, animated: animated)
-        }
     }
 
     private func requestFoldedTextFocus() {
@@ -322,28 +295,20 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
             return document.activeElement === editor;
         })()
         """
+        // WebKit opens the keyboard for a focus made by script only when the web view
+        // is already first responder: taking it after the focus leaves the caret without a keyboard.
+        webView.becomeFirstResponder()
         webView.evaluateJavaScript(script) { [weak self] result, error in
-            guard let self, self.isViewerVisible, self.foldFocusAttempt == attempt else { return }
-            guard (result as? Bool) == true else {
-                print("[Duo Editor] Text focus failed: \(error?.localizedDescription ?? "editor did not take focus")")
-                return
-            }
-            let accepted = self.webView.becomeFirstResponder()
-            print("[Duo Editor] Text focused; first responder accepted: \(accepted)")
+            guard let self, self.isViewerVisible, self.foldFocusAttempt == attempt, (result as? Bool) != true else { return }
+            nkLog(tag: self.global.logTagViewer, emoji: .error, message: "Direct Editing text focus failed: \(error?.localizedDescription ?? "editor did not take focus")", consoleOnly: true)
         }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
-        if #available(iOS 18.0, *) {
-            tabBarController?.setTabBarHidden(true, animated: true)
-        } else {
-            tabBarController?.tabBar.isHidden = true
-        }
+        tabBarController?.hide()
 
-        NotificationCenter.default.addObserver(self, selector: #selector(keyboardDidShow), name: UIResponder.keyboardDidShowNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide), name: UIResponder.keyboardWillHideNotification, object: nil)
         if editor == global.editorCollabora {
             NotificationCenter.default.addObserver(
                 self,
@@ -358,7 +323,6 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
         super.viewDidAppear(animated)
         if usesAdaptiveLayout {
             isViewerVisible = true
-            updateAdaptiveNavigationBar(hidden: foldedBottomConstraint?.isActive == true)
             requestFoldedTextFocus()
         }
 
@@ -371,7 +335,6 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
         super.viewWillDisappear(animated)
         if usesAdaptiveLayout {
             isViewerVisible = false
-            updateAdaptiveNavigationBar(hidden: false, animated: animated)
         }
 
         let isLeavingViewer = isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true
@@ -390,18 +353,12 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
             }
         }
 
-        if #available(iOS 18.0, *) {
-            tabBarController?.setTabBarHidden(false, animated: true)
-        } else {
-            tabBarController?.tabBar.isHidden = false
-        }
+        tabBarController?.show()
 
         Task {
             await NCNetworking.shared.transferDispatcher.removeDelegate(self)
         }
 
-        NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardDidShowNotification, object: nil)
-        NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillHideNotification, object: nil)
         NotificationCenter.default.removeObserver(
             self,
             name: NSNotification.Name(rawValue: global.notificationCenterRichdocumentGrabFocus),
@@ -409,8 +366,39 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
         )
     }
 
-    @objc func viewUnload() {
-        navigationController?.popViewController(animated: true)
+    private func viewUnload() {
+        guard let navigationController, navigationController.topViewController === self else { return }
+        isClosingTextEditor = false
+        navigationController.popViewController(animated: true)
+    }
+
+    @objc private func closeEditor() {
+        guard editor == global.editorText else {
+            viewUnload()
+            return
+        }
+        guard !isClosingTextEditor else { return }
+        isClosingTextEditor = true
+
+        // Text saves and releases its editing session before sending the close message.
+        let pressCloseButton = """
+            (function () {
+                const button = document.querySelector('#direct-editor .icon-close');
+                if (!button) { return false; }
+                button.click();
+                return true;
+            })();
+            """
+        webView.evaluateJavaScript(pressCloseButton) { [weak self] result, _ in
+            guard let self, self.isClosingTextEditor, (result as? Bool) != true else { return }
+            self.viewUnload()
+        }
+
+        // Keep navigation available even if the web view never responds.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.isClosingTextEditor else { return }
+            self.viewUnload()
+        }
     }
 
     private func toggleFavorite() {
@@ -436,7 +424,6 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
 
             await database.setMetadataFavoriteAsync(ocId: ocId, favorite: favorite)
             metadata.favorite = favorite
-            foldedCommandBar?.rootView.isFavorite = favorite
 
             await NCNetworking.shared.transferDispatcher.notifyAllDelegates { delegate in
                 delegate.transferChange(networkingStatus: self.global.networkingStatusFavorite,
@@ -452,18 +439,6 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
     }
 
     // MARK: - NotificationCenter
-
-    @objc func keyboardDidShow(notification: Notification) {
-        guard let info = notification.userInfo else { return }
-        guard let frameInfo = info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue else { return }
-        let keyboardFrame = frameInfo.cgRectValue
-        let height = keyboardFrame.size.height
-        bottomConstraint?.constant = -height
-    }
-
-    @objc func keyboardWillHide(notification: Notification) {
-        bottomConstraint?.constant = 0
-    }
 
     @objc private func grabRichDocumentsFocus() {
         guard editor == global.editorCollabora else {
@@ -531,7 +506,6 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
             }
             metadata.fileName = newName
             metadata.fileNameView = newName
-            foldedCommandBar?.rootView.fileName = newName
 
         case "hyperlink":
             guard let values = mobileMessage.values,
@@ -584,12 +558,6 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
             return
         }
 
-        var fileName = (metadata.fileName as NSString).deletingPathExtension
-        let fileNameLocalPath = utilityFileSystem.createServerUrl(
-            serverUrl: utilityFileSystem.directoryUserData,
-            fileName: fileName
-        )
-
         if type == "slideshow" {
             guard let browserWebViewController = UIStoryboard(name: "NCBrowserWeb", bundle: nil).instantiateInitialViewController() as? NCBrowserWeb else {
                 return
@@ -601,10 +569,12 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
             return
         }
 
+        let downloadURL = NCDocumentEditorSupport.exportDownloadURL(for: metadata.fileName)
+        let editorFileName = values["filename"] as? String
         NCActivityIndicator.shared.start(backgroundView: view)
         NextcloudKit.shared.download(
             serverUrlFileName: url,
-            fileNameLocalPath: fileNameLocalPath,
+            fileNameLocalPath: downloadURL.path,
             account: metadata.account,
             requestHandler: { _ in },
             taskHandler: { task in
@@ -635,25 +605,17 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
                     )
                 }
 
-                guard error == .success, account == self.metadata.account else {
+                guard account == self.metadata.account else { return }
+                let item: URL
+                do {
+                    guard error == .success else { throw error }
+                    item = try NCDocumentEditorSupport.prepareExport(at: downloadURL, response: response?.response, editorFileName: editorFileName)
+                } catch {
                     Task {
                         let windowScene = SceneManager.shared.getWindow(sceneIdentifier: self.sceneIdentifier)?.windowScene
-                        await showErrorBanner(windowScene: windowScene, error: error, context: .download(fileName: self.metadata.fileNameView))
+                        await showErrorBanner(windowScene: windowScene, error: error as? NKError ?? NKError(error: error), context: .download(fileName: self.metadata.fileNameView))
                     }
                     return
-                }
-
-                var item = fileNameLocalPath
-                if let disposition = NextcloudKit.shared.nkCommonInstance.findHeader(
-                    "Content-Disposition",
-                    allHeaderFields: response?.response?.allHeaderFields
-                ), let filenameContentDisposition = self.filenameFromContentDisposition(disposition) {
-                    fileName = filenameContentDisposition
-                    item = self.utilityFileSystem.createServerUrl(
-                        serverUrl: self.utilityFileSystem.directoryUserData,
-                        fileName: fileName
-                    )
-                    _ = self.utilityFileSystem.moveFile(atPath: fileNameLocalPath, toPath: item)
                 }
 
                 if type == "print" {
@@ -663,11 +625,11 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
                     printInfo.orientation = .portrait
                     printInfo.jobName = "Document"
                     printController.printInfo = printInfo
-                    printController.printingItem = URL(fileURLWithPath: item)
+                    printController.printingItem = item
                     printController.present(from: .zero, in: self.view, animated: true)
                 } else {
                     self.documentController = UIDocumentInteractionController()
-                    self.documentController?.url = URL(fileURLWithPath: item)
+                    self.documentController?.url = item
                     self.documentController?.presentOptionsMenu(from: .zero, in: self.view, animated: true)
                 }
             }
@@ -691,7 +653,6 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
             isTextReadyForFocus = false
             didFinishEditorNavigation = false
             foldFocusAttempt = nil
-            foldedCommandBar?.view.isHidden = true
             foldSeparatorView?.isHidden = true
             view.setNeedsLayout()
         }
@@ -725,20 +686,6 @@ final class NCViewerDirectEditing: UIViewController, WKNavigationDelegate, WKScr
             }
         }
         return nil
-    }
-
-    private func filenameFromContentDisposition(_ disposition: String) -> String? {
-        guard let range = disposition.range(of: "filename=") else {
-            return nil
-        }
-
-        var value = String(disposition[range.upperBound...]).trimmingCharacters(in: .whitespaces)
-        if let semicolonIndex = value.firstIndex(of: ";") {
-            value = String(value[..<semicolonIndex])
-        }
-        value = value.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-
-        return value.isEmpty ? nil : value
     }
 
     private func postRichDocumentsAsset(fileName: String, url: String) {
@@ -821,7 +768,6 @@ extension NCViewerDirectEditing: NCTransferDelegate {
                   !isUpdatingFavorite else { return }
 
             self.metadata = metadata
-            foldedCommandBar?.rootView.isFavorite = metadata.favorite
         }
     }
 }

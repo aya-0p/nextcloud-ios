@@ -142,5 +142,45 @@
 			<string>%d fotiek alebo videí</string>
 		</dict>
 	</dict>
+	<key>_folders_count_</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@folders@</string>
+		<key>folders</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld priečinok</string>
+			<key>few</key>
+			<string>%ld priečinky</string>
+			<key>many</key>
+			<string>%ld priečinka</string>
+			<key>other</key>
+			<string>%ld priečinkov</string>
+		</dict>
+	</dict>
+	<key>_files_count_</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@files@</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld súbor</string>
+			<key>few</key>
+			<string>%ld súbory</string>
+			<key>many</key>
+			<string>%ld súboru</string>
+			<key>other</key>
+			<string>%ld súborov</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

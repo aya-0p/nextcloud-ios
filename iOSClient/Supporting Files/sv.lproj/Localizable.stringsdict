@@ -29,9 +29,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%d tillåten hämtning återstår</string>
+			<string>Du får hämta %d fil till</string>
 			<key>other</key>
-			<string>%d tillåtna hämtningar återstår</string>
+			<string>Du får hämta %d filer till</string>
 		</dict>
 	</dict>
 	<key>_auto_upload_files_in_queue_</key>
@@ -112,6 +112,38 @@
 			<string>%d bild eller video</string>
 			<key>other</key>
 			<string>%d bilder och videor</string>
+		</dict>
+	</dict>
+	<key>_folders_count_</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@folders@</string>
+		<key>folders</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld mapp</string>
+			<key>other</key>
+			<string>%ld mappar</string>
+		</dict>
+	</dict>
+	<key>_files_count_</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@files@</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld fil</string>
+			<key>other</key>
+			<string>%ld filer</string>
 		</dict>
 	</dict>
 </dict>

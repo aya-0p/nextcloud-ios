@@ -50,14 +50,6 @@ class NCService: NSObject {
         let serverUrl = NCSession.shared.getSession(account: account).urlBase
         let userId = NCSession.shared.getSession(account: account).userId
 
-        if serverUrl.isInsecureHTTPURL {
-            let windowScene = await SceneManager.shared.getWindowScene(controller: controller)
-            await showWarningBanner(windowScene: windowScene,
-                                    subtitle: "_http_account_insecure_",
-                                    systemImage: "lock.slash.fill",
-                                    imageAnimation: .none)
-        }
-
         let resultServerStatus = await NextcloudKit.shared.getServerStatusAsync(serverUrl: serverUrl)
 
         switch resultServerStatus.result {
@@ -81,12 +73,14 @@ class NCService: NSObject {
             return false
         }
 
-        let resultUserProfile = await NextcloudKit.shared.getUserMetadataAsync(account: account, userId: userId, options: NKRequestOptions(queue: NextcloudKit.shared.nkCommonInstance.backgroundQueue))
+        let resultUserProfile = await NextcloudKit.shared.getUserMetadataAsync(account: account, userId: userId)
 
         if resultUserProfile.error == .success,
            let userProfile = resultUserProfile.userProfile,
            userId == userProfile.userId {
             await self.database.setAccountUserProfileAsync(account: resultUserProfile.account, userProfile: userProfile)
+            // Keep the name shown in the Files app in step with the profile (display name, e-mail)
+            try? await FileProviderDomain().ensureDomainRegistered(account: resultUserProfile.account)
             return true
         } else {
             return false

@@ -54,6 +54,10 @@ extension NCCollectionViewCommon: UICollectionViewDelegate {
                                                                                        session: self.networking.sessionDownload,
                                                                                        selector: global.selectorLoadFileView,
                                                                                        sceneIdentifier: self.controller?.sceneIdentifier) else {
+                // The HUD has no auto-dismiss: close it, or it stays on screen.
+                if let banner {
+                    await banner.dismissAsync(for: token)
+                }
                 return
             }
 
@@ -68,7 +72,7 @@ extension NCCollectionViewCommon: UICollectionViewDelegate {
             }
 
             if let banner {
-                await banner.dismissAsync()
+                await banner.dismissAsync(for: token)
             }
 
             if results.nkError == .success || results.nkError == .cancelled {
@@ -187,6 +191,21 @@ extension NCCollectionViewCommon: UICollectionViewDelegate {
             let contextMenu = NCContextMenuMain(metadata: metadata.detachedCopy(), viewController: self, controller: self.controller, sender: cell)
             return contextMenu.viewMenu()
         })
+    }
+
+    // Report long-press menus to the monitor, so reloads wait until the menu is closed.
+    func collectionView(_ collectionView: UICollectionView, willDisplayContextMenu configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
+        NCMenuPresentationMonitor.shared.menuWillShow(collectionView)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
+        if let animator {
+            animator.addCompletion {
+                NCMenuPresentationMonitor.shared.menuDidHide(collectionView)
+            }
+        } else {
+            NCMenuPresentationMonitor.shared.menuDidHide(collectionView)
+        }
     }
 
     func collectionView(_ collectionView: UICollectionView, willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionCommitAnimating) {

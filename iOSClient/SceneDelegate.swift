@@ -77,8 +77,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func startNextcloud(scene: UIScene, withActivateSceneForAccount activateSceneForAccount: Bool) {
-        // App not in background
-        isAppInBackground = false
+        // iOS also connects scenes when it launches the app in the background (background
+        // tasks, URLSession events, location). The app stays in background mode then, so
+        // upload results are written to the database directly instead of waiting for a flush
+        // that only a foreground app performs.
+        if UIApplication.shared.applicationState != .background {
+            isAppInBackground = false
+        }
         // Open Realm
         NCManageDatabase.shared.openRealm()
         // Table account
@@ -125,18 +130,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 UserDefaults.standard.removePersistentDomain(forName: bundleID)
             }
 
-            if NCBrandOptions.shared.disable_intro {
-                if let viewController = UIStoryboard(name: "NCLogin", bundle: nil).instantiateViewController(withIdentifier: "NCLogin") as? NCLogin {
-                    let navigationController = UINavigationController(rootViewController: viewController)
-                    window?.rootViewController = navigationController
-                    window?.makeKeyAndVisible()
-                }
-            } else {
-                if let navigationController = UIStoryboard(name: "NCIntro", bundle: nil).instantiateInitialViewController() as? UINavigationController {
-                    window?.rootViewController = navigationController
-                    window?.makeKeyAndVisible()
-                }
-            }
+            window?.rootViewController = NCAccountSetupView.viewController()
+            window?.makeKeyAndVisible()
         }
     }
 
@@ -177,7 +172,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             // Perform async setup: restore capabilities and ensure file provider domain
             Task {
                 await NCManageDatabase.shared.getCapabilities(account: tblAccount.account)
-                try? await FileProviderDomain().ensureDomainRegistered(userId: tblAccount.userId, user: tblAccount.user, urlBase: tblAccount.urlBase)
+                try? await FileProviderDomain().ensureDomainRegistered(account: tblAccount.account)
             }
 
             // Append session to internal session manager
@@ -223,6 +218,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {
+        isAppInBackground = false
         hidePrivacyProtectionWindow()
 
         guard let controller = window?.rootViewController as? NCMainTabBarController else {
@@ -549,6 +545,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         (controller.selectedViewController as? UINavigationController)?.popToRootViewController(animated: false)
     }
 
+    /// Whether `link` is the file link `<urlBase>/f/<fileId>` of an account.
+    /// The widget sends it without `index.php`, while other apps such as Talk send `<urlBase>/index.php/f/<fileId>`.
+    static func isFileLink(_ link: URL, urlBase: String, fileId: String) -> Bool {
+        ["/f/", "/index.php/f/"].contains { URL(string: urlBase + $0 + fileId) == link }
+    }
+
     private func openWidgetFile(_ url: URL, scene: UIScene, controller: NCMainTabBarController) async {
         guard let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               let user = queryItems.first(where: { $0.name == "user" })?.value,
@@ -569,10 +571,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let target = accounts.first(where: { candidate in
             (account == nil || candidate.account == account)
                 && candidate.userId == user
-                && URL(string: candidate.urlBase + "/f/" + fileId) == fileURL
+                && Self.isFileLink(fileURL, urlBase: candidate.urlBase, fileId: fileId)
         }) else {
-            let message = String(format: NSLocalizedString("_account_not_available_", comment: ""), user, fileURL.host ?? "")
-            let alert = UIAlertController(title: NSLocalizedString("_info_", comment: ""), message: message, preferredStyle: .alert)
+            let alert = UIAlertController(title: NSLocalizedString("_info_", comment: ""), message: NSLocalizedString("_account_not_available_", comment: ""), preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: NSLocalizedString("_ok_", comment: ""), style: .default))
             controller.present(alert, animated: true)
             return
@@ -712,6 +713,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
             try? await Task.sleep(for: .seconds(2))
             await NCNetworking.shared.verifyZombie()
+            // Last: an account whose server cannot be reached waits for its timeout.
+            await NCAccount().checkRemoteUsers(except: account, controller: controller)
         }
 
         NotificationCenter.default.postOnMainThread(name: global.notificationCenterRichdocumentGrabFocus)

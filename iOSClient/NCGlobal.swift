@@ -48,11 +48,6 @@ final class NCGlobal: Sendable {
     let editorOnlyOffice: String                    = "onlyoffice"
     let editorWhiteboard: String                    = "whiteboard"
 
-    // Intro selector
-    //
-    let introLogin: Int                             = 0
-    let introSignUpWithProvider: Int                = 1
-
     // Avatar
     //
     // Shared download resolution for a 128-point avatar at 3x scale, also used without a UI context.
@@ -268,8 +263,6 @@ final class NCGlobal: Sendable {
     let notificationCenterPlayerIsPlaying                       = "playerIsPlaying"
     let notificationCenterPlayerStoppedPlaying                  = "playerStoppedPlaying"
 
-    let notificationCenterUserInteractionMonitor                = "serInteractionMonitor"
-
     let notificationCenterNetworkingProcess                     = "networkingProcess"
     let notificationCenterTransferCountChanged                  = "transferCountChanged"
 
@@ -362,6 +355,9 @@ final class NCGlobal: Sendable {
     //
     let taskDescriptionRetrievesProperties  = "retrievesProperties"
     let taskDescriptionSynchronization      = "synchronization"
+    /// Media's own searches, which it cancels when it leaves or changes filter without touching other work.
+    let taskDescriptionMediaSearch          = "mediaSearch"
+    let taskDescriptionMediaMapSearch       = "mediaMapSearch"
 
     // LOG TAG
     //
